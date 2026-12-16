@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Amigo Secreto Familiar</title>
-<meta name="claude:search" content="Lista de deseos compartida para amigo secreto familiar navideño. Cada persona escribe su nombre, tres deseos y lo que mejor no, y todos ven las listas de los demás en una misma página.">
 <style>
 :root{--rojo:#B3261E;--verde:#1E5631;--oro:#C9A227;--crema:#FBF3DC}
 *{box-sizing:border-box}
@@ -49,57 +48,60 @@ h2{color:#fff;margin:26px 0 10px;font-size:1.15rem}
 const $=i=>document.getElementById(i);
 const f=$('f'),msg=$('msg'),estado=$('estado'),lista=$('lista'),del=$('del');
 let MYID=null;try{MYID=localStorage.getItem('as_id')}catch(e){}
-let db=null,cargado=false,delArmado=false;
+let delArmado=false;
 
-function set(o){$('n').value=o.n||'';$('a').value=o.a||'';$('b').value=o.b||'';$('d').value=o.d||'';$('x').value=o.x||''}
-function card(id,o){
-  const c=document.createElement('div');c.className='card'+(id===MYID?' mia':'');
-  const nom=document.createElement('div');nom.className='nom';nom.textContent=o.n||'(sin nombre)';
-  if(id===MYID){const t=document.createElement('span');t.className='tag';t.textContent='TÚ';nom.appendChild(t)}
+function set(o){$('n').value=o.nombre||'';$('a').value=o.d1||'';$('b').value=o.d2||'';$('d').value=o.d3||'';$('x').value=o.no_quiero||''}
+function card(o){
+  const c=document.createElement('div');c.className='card'+(o.id===MYID?' mia':'');
+  const nom=document.createElement('div');nom.className='nom';nom.textContent=o.nombre||'(sin nombre)';
+  if(o.id===MYID){const t=document.createElement('span');t.className='tag';t.textContent='TÚ';nom.appendChild(t)}
   c.appendChild(nom);
   const ul=document.createElement('ul');
-  [o.a,o.b,o.d].filter(Boolean).forEach(w=>{const li=document.createElement('li');li.textContent='🎁 '+w;ul.appendChild(li)});
+  [o.d1,o.d2,o.d3].filter(Boolean).forEach(w=>{const li=document.createElement('li');li.textContent='🎁 '+w;ul.appendChild(li)});
   c.appendChild(ul);
-  if(o.x){const n=document.createElement('div');n.className='no';n.textContent='🚫 Mejor no: '+o.x;c.appendChild(n)}
+  if(o.no_quiero){const n=document.createElement('div');n.className='no';n.textContent='🚫 Mejor no: '+o.no_quiero;c.appendChild(n)}
   return c;
 }
-function render(docs){
-  cargado=true;
-  docs.sort((p,q)=>(p.data().n||'').localeCompare(q.data().n||''));
+function render(rows){
   lista.textContent='';
-  if(!docs.length){estado.textContent='Todavía nadie ha escrito. ¡Sé el primero! 👆';del.hidden=true;$('save').textContent='Guardar mi lista';return}
+  if(!rows.length){estado.textContent='Todavía nadie ha escrito. ¡Sé el primero! 👆';del.hidden=true;$('save').textContent='Guardar mi lista';return}
   estado.textContent='';
   let mine=null;
-  docs.forEach(s=>{if(s.id===MYID)mine=s.data();lista.appendChild(card(s.id,s.data()))});
-  if(mine){set(mine);del.hidden=false;$('save').textContent='Actualizar mi lista'}
+  rows.forEach(o=>{if(o.id===MYID)mine=o;lista.appendChild(card(o))});
+  if(mine && document.activeElement===document.body){set(mine)}
+  if(mine){del.hidden=false;$('save').textContent='Actualizar mi lista'}
 }
-
-(async()=>{
-  db=await claude.use('db');
-  if(!db){estado.textContent='Para ver y agregar listas, abre esta página con tu sesión de Claude iniciada.';return}
-  const to=setTimeout(()=>{if(!cargado)estado.textContent='Está tardando en cargar… revisa tu conexión.'},10000);
-  db.collection('wishes').onSnapshot(
-    snap=>{clearTimeout(to);render(snap.docs)},
-    err=>{clearTimeout(to);estado.textContent='No se pudo cargar la lista.'}
-  );
-})();
+async function cargar(){
+  try{
+    const r=await fetch('/api/wishes');
+    if(!r.ok)throw 0;
+    render(await r.json());
+  }catch(e){estado.textContent='No se pudo cargar la lista. Reintentando…'}
+}
 
 f.onsubmit=async e=>{
   e.preventDefault();
-  if(!db){msg.textContent='Inicia sesión en Claude para guardar tu lista.';return}
-  const o={n:$('n').value.trim(),a:$('a').value.trim(),b:$('b').value.trim(),d:$('d').value.trim(),x:$('x').value.trim()};
   if(!MYID){MYID=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());try{localStorage.setItem('as_id',MYID)}catch(e){}}
+  const body={id:MYID,nombre:$('n').value.trim(),d1:$('a').value.trim(),d2:$('b').value.trim(),d3:$('d').value.trim(),no_quiero:$('x').value.trim()};
   msg.textContent='Guardando…';
-  try{await db.doc('wishes/'+MYID).set(o);msg.textContent='¡Guardado! 🎉'}
-  catch(err){msg.textContent='No se pudo guardar. Intenta de nuevo.'}
+  try{
+    const r=await fetch('/api/wishes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok)throw 0;
+    msg.textContent='¡Guardado! 🎉';cargar();
+  }catch(e){msg.textContent='No se pudo guardar. Intenta de nuevo.'}
 };
 
 del.onclick=async()=>{
-  if(!db||!MYID)return;
+  if(!MYID)return;
   if(!delArmado){delArmado=true;del.textContent='Toca otra vez para confirmar';setTimeout(()=>{delArmado=false;del.textContent='Borrar mi lista'},4000);return}
-  try{await db.doc('wishes/'+MYID).delete();
-    set({});del.hidden=true;del.textContent='Borrar mi lista';delArmado=false;$('save').textContent='Guardar mi lista';msg.textContent='Lista borrada.';
+  try{
+    const r=await fetch('/api/wishes/'+encodeURIComponent(MYID),{method:'DELETE'});
+    if(!r.ok)throw 0;
+    set({nombre:'',d1:'',d2:'',d3:'',no_quiero:''});del.hidden=true;del.textContent='Borrar mi lista';delArmado=false;$('save').textContent='Guardar mi lista';msg.textContent='Lista borrada.';cargar();
   }catch(e){msg.textContent='No se pudo borrar.'}
 };
+
+cargar();
+setInterval(cargar,8000);
 </script>
 </html>
